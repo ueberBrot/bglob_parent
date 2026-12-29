@@ -150,55 +150,254 @@ test "a pattern that matches nothing still has a directory" {
     }
 }
 
-/// A piece of a pattern and texts that it can match.
-priv const PIECES: [(str, str, str); 28] = [
-    ("/", "/", "/"), ("/", "/", "/"), ("/", "/", "/"), ("/", "/", "/"), ("/", "/", "/"),
-    ("a", "a", "a"), ("b", "b", "b"), ("é", "é", "é"), (".", ".", "."), ("..", "..", ".."), ("!", "!", ""),
-    ("*", "a", ""), ("**", "a/b", "b"), ("**/", "a/b/", ""), ("?", "a", "b"),
-    ("[ab]", "a", "b"), ("[!a]", "b", "]"), ("[a/b]", "a", "b"), ("[", "[", "["), ("]", "]", "]"),
-    ("{a,b}", "a", "b"), ("{a/b,/}", "a/b", "/"), ("{", "{", ""), ("}", "}", ""), (",", ",", ""),
-    ("\\", "\\", ""), ("\\*", "*", "*"), ("\\\\", "\\", "\\"),
-]
-
-test "every match lies in the directory" {
-    let nested: u64 = 0
-    verify.property(seed: 1, trials: 100_000) { mut t =>
-        let pattern = ""
-        let path = ""
-        for _ in 0..t.uint_span(1, 9) {
-            let piece = PIECES[t.pick(PIECES.len())]
-            pattern.push(piece.0)
-            path.push(if t.pick(2) == 0 { piece.1 } else { piece.2 })
-        }
-        // The matched path often starts after the leading `/` of the pattern.
-        if path.starts_with("/") && t.pick(2) == 0 { path = path[1..].clone() }
-        let parent = dir(pattern)
-        // The root does not contain absolute paths.
-        if !matches(pattern, path) || (parent == "." && path.starts_with("/")) { return true }
-        if parent != "." { nested += 1 }
-        is_in(path, parent)
-    }
-    // The property says nothing if the matcher rejects the paths.
-    assert nested > 3_000
+test "the directory is wrong for a case-insensitive pattern" {
+    assert dir("SRC/*") == "SRC"
+    assert walk.Glob.parse_case_insensitive("SRC/*").matches("src/x", .Dir)
 }
 
-test "the directory is the longest one without special characters" {
-    verify.property(seed: 2, trials: 5_000) { mut t =>
-        let want = ""
-        let pattern = if t.pick(2) == 0 { "/" } else { "" }
-        for part in 0..t.uint_span(1, 4) {
-            if part > 0 { want.push("/"); pattern.push("/") }
-            for _ in 0..t.uint_span(1, 4) {
-                let (raw, escaped) = [
-                    ("a", "a"), ("a", "\\a"), ("é", "é"), (".", "."), ("]", "]"), ("}", "}"), (",", ","), ("!", "\\!"),
-                    ("*", "\\*"), ("?", "\\?"), ("[", "\\["), ("{", "\\{"), ("\\", "\\\\"),
-                ][t.pick(13)]
-                want.push(raw)
-                pattern.push(escaped)
+/// Ordinary text in a pattern, and the text that it stands for. Only the last two can close a `[` or a `{`.
+priv const LITERALS: [(str, str); 19] = [
+    ("a", "a"), ("b", "b"), (".", "."), ("!", "!"), (",", ","), ("é", "é"), ("€", "€"), ("😀", "😀"),
+    ("e\u{301}", "e\u{301}"), ("\u{0}", "\u{0}"), ("\\a", "a"), ("\\é", "é"), ("\\*", "*"), ("\\?", "?"),
+    ("\\[", "["), ("\\{", "{"), ("\\\\", "\\"), ("]", "]"), ("}", "}"),
+]
+
+/// A piece with a special character, and two texts that it matches. The first four can't close a `[`
+/// or a `{`.
+priv const SPECIALS: [(str, str, str); 21] = [
+    ("*", "a", ""), ("?", "a", "b"), ("[", "[", "["), ("{", "{", "{"),
+    ("[ab]", "a", "b"), ("[!a]", "b", "*"), ("[]a]", "]", "a"), ("[a/b]", "a", "b"), ("[[:alpha:]]", "a", "b"),
+    ("[\\]]", "]", "]"), ("{}", "{}", "{}"), ("{,}", "{,}", "{,}"), ("{,a}", "a", "a"), ("{a,b}", "a", "b"),
+    ("{a/b,c}", "a/b", "c"), ("{/a,b}", "/a", "b"), ("{a/,b}", "a/", "b"), ("{a,{b,c/d}}", "a", "c/d"),
+    ("{a,{b}", "{a,b", "{a,b"), ("{\\},[}]}", "}", "}"), ("{é,\\😀}", "é", "😀"),
+]
+
+/// A pattern built part by part, two paths that it should match, and its directory. `varies` tells
+/// whether the paths differ in the first part with a special character.
+struct Case { pattern: str, path: str, other: str, want: str, varies: bool }
+
+/// Joins the parts of a directory without the slashes at the end.
+priv fn join_dir(parts: Vec<str>) -> str {
+    if parts.is_empty() { return "." }
+    let text = std.text.join(parts, "/")
+    while text.ends_with("/") { text = text[..text.len() - 1].clone() }
+    if text == "" { "/" } else { text }
+}
+
+priv fn draw_case(mut t: std.Tape) -> Case {
+    let parts: Vec<str> = []
+    let path: Vec<str> = []
+    let other: Vec<str> = []
+    let fixed: Vec<str> = []
+    let is_fixed = true
+    let varies = false
+    // After an unclosed `[` or `{`, nothing may close it.
+    let open = false
+    let count = t.uint_span(1, 5)
+    let literal = t.pick(count + 1)
+    for i in 0..count {
+        let last = i + 1 == count
+        if i >= literal && t.pick(6) == 0 {
+            varies = varies || is_fixed
+            is_fixed = false
+            parts.push("**")
+            path.push("x/y")
+            // `**` also matches no part at all, except at the end.
+            if last { other.push("z") }
+            continue
+        }
+        let part = ""
+        let text = ""
+        let text_b = ""
+        let special = false
+        // No pieces at all make an empty part.
+        for _ in 0..t.pick(4) {
+            if i >= literal && t.pick(2) == 0 {
+                let (raw, one, two) = SPECIALS[t.pick(if open { 4 } else { SPECIALS.len() })]
+                part.push(raw)
+                text.push(one)
+                text_b.push(two)
+                open = open || raw == "[" || raw == "{" || raw == "{a,{b}"
+                special = true
+            } else {
+                let (raw, one) = LITERALS[t.pick(if open { LITERALS.len() - 2 } else { LITERALS.len() })]
+                part.push(raw)
+                text.push(one)
+                text_b.push(one)
             }
         }
-        let tail = ["*", "**/x", "?", "[x]", "{x,y}", "x", "x/"][t.pick(7)]
-        pattern.push("/$tail")
-        dir(pattern) == want && matches(pattern, "$want/x")
+        // A `\` before a `/` has no effect. At the end, the pattern matches nothing.
+        if t.pick(8) == 0 { part.push("\\") }
+        if is_fixed && special {
+            varies = text != text_b
+            is_fixed = false
+        }
+        if is_fixed && !last { fixed.push(text.clone()) }
+        parts.push(part)
+        path.push(text)
+        other.push(text_b)
+    }
+    let pattern = std.text.join(parts, "/")
+    // One `!`, one `/` at the start and one at the end have their own meaning.
+    if pattern.ends_with("/") || t.pick(4) == 0 { pattern.push("/") }
+    if pattern.starts_with("/") || t.pick(4) == 0 { pattern = "/$pattern" }
+    if pattern.starts_with("!") || t.pick(4) == 0 { pattern = "!$pattern" }
+    Case { pattern, path: std.text.join(path, "/"), other: std.text.join(other, "/"), want: join_dir(fixed), varies }
+}
+
+/// The deepest directory that contains both paths.
+priv fn shared_dir(a: str, b: str) -> str {
+    let (xs, ys) = (a.split("/"), b.split("/"))
+    let shared: Vec<str> = []
+    for i in 0..std.num.min(xs.len(), ys.len()) - 1 {
+        if xs[i] != ys[i] { break }
+        shared.push(xs[i].clone())
+    }
+    join_dir(shared)
+}
+
+test "every match lies in the directory, and no deeper directory has all matches" {
+    let matched: u64 = 0
+    let below: u64 = 0
+    let exact: u64 = 0
+    verify.property(seed: 1, trials: 30_000) { mut t =>
+        let case = draw_case(mut t)
+        t.show("pattern", case.pattern)
+        t.show("path", case.path)
+        let parent = dir(case.pattern)
+        if parent != case.want { return false }
+        // An empty pattern, a `\` at the end, and a group with a `/` at either end can fail to match.
+        if !matches(case.pattern, case.path) { return true }
+        matched += 1
+        if parent != "." { below += 1 }
+        // The root of the search does not contain absolute paths.
+        if parent != "." && !is_in(case.path, parent) { return false }
+        // A last part without a special character, and a group with one text, allow a deeper directory.
+        if !case.varies || !matches(case.pattern, case.other) { return true }
+        exact += 1
+        shared_dir(case.path, case.other) == parent
+    }
+    // The property says nothing if the matcher rejects the paths.
+    assert matched > 24_000
+    assert below > 17_000
+    assert exact > 11_000
+}
+
+/// Texts that are special to the library, to `walk` or to UTF-8.
+priv const TOKENS: [str; 34] = [
+    "/", "/", "/", "\\", "\\", "\\", "!", "!", "*", "?", "[", "{", "a", "a", ".", "..", "//", "**", "]", "}", ",",
+    "{}", "{,}", "{,a}", "[]a]", "[a/b]", "{a/b,{c,/}}", "é", "€", "😀", "\u{301}", "\u{0}", "\n", "\u{7f}",
+]
+
+/// Starts with a meaning of their own.
+priv const STARTS: [str; 12] = ["!", "!!", "/", "//", "///", "./", "../", "!/", "!//", "!./", "\\/", "\\!"]
+
+/// A pattern that is often odd and seldom matches a path.
+priv fn draw_pattern(mut t: std.Tape) -> str {
+    let pattern = if t.bool() { STARTS[t.pick(STARTS.len())].clone() } else { "" }
+    for _ in 0..t.pick(8) { pattern.push(TOKENS[t.pick(TOKENS.len())]) }
+    pattern
+}
+
+/// `pattern` without one `!`, one `/` at the end and one `/` at the start.
+priv fn strip_ends(pattern: str) -> str {
+    let text = pattern.strip_prefix("!") ?? pattern.clone()
+    text = text.strip_suffix("/") ?? text
+    text.strip_prefix("/") ?? text
+}
+
+/// The text that a part of a pattern stands for, or `.None` if it has a special character.
+priv fn plain_text(part: str) -> Option<str> {
+    let out = ""
+    let escaped = false
+    for c in part.chars() {
+        if c == '\\' && !escaped {
+            escaped = true
+            continue
+        }
+        if !escaped && (c == '*' || c == '?' || c == '[' || c == '{') { return .None }
+        out.push_scalar(c)
+        escaped = false
+    }
+    .Some(out)
+}
+
+/// The rules of `dir` in a slow and direct form.
+priv fn slow_dir(pattern: str) -> str {
+    let parts = strip_ends(pattern).split("/")
+    let fixed: Vec<str> = []
+    for i in 0..parts.len() - 1 {
+        let .Some(text) = plain_text(parts[i]) else { break }
+        fixed.push(text)
+    }
+    join_dir(fixed)
+}
+
+test "a slower version gives the same directory" {
+    let reach = verify.ReachTracker.new()
+    verify.compare<str, str>(.{ seed: 2, trials: 50_000 }, { mut t =>
+        let pattern = draw_pattern(mut t)
+        for edge in [
+            "\\/", "\\\\\\", "a//", "/!", "/\\*", "\\**", "/*", "*/",
+            "[]a]", "[a/b]", "{}", "{,}", "{,a}", "{a/b,{c,/}}",
+        ] {
+            reach.sometimes(edge, pattern.contains(edge))
+        }
+        for c in ["é", "€", "😀", "\u{301}", "\u{0}", "]", "}", ","] {
+            for edge in ["\\$c", "/$c", "$c/", "*$c", "$c*"] { reach.sometimes(edge, pattern.contains(edge)) }
+        }
+        reach.sometimes("empty", pattern == "")
+        reach.sometimes("one character", pattern.len() == 1)
+        reach.sometimes("ends with a slash", pattern.ends_with("/"))
+        reach.sometimes("ends with an escape", pattern.ends_with("\\"))
+        reach.sometimes("unclosed class", pattern.contains("[") && !pattern.contains("]"))
+        reach.sometimes("unclosed braces", pattern.contains("{") && !pattern.contains("}"))
+        pattern
+    }, { pattern => dir(pattern) }, { pattern => slow_dir(pattern) })
+    reach.assert_all()
+}
+
+test "the directory has no slash at the end, except for the filesystem root" {
+    verify.property(seed: 3, trials: 10_000) { mut t =>
+        let parent = dir(draw_pattern(mut t))
+        parent == "/" || parent != "" && !parent.ends_with("/")
+    }
+}
+
+test "the directory can be used in a new pattern" {
+    verify.property(seed: 4, trials: 10_000) { mut t =>
+        let parent = dir(draw_pattern(mut t))
+        let pattern = if parent.starts_with("/") { "/" } else { "" }
+        for c in parent.chars() {
+            if "\\*?[{!".contains(std.text.from_scalar(c)) { pattern.push("\\") }
+            pattern.push_scalar(c)
+        }
+        pattern.push("/*")
+        dir(pattern) == parent && matches(pattern, "$parent/x")
+    }
+}
+
+test "without escapes, the pattern starts with the directory" {
+    verify.property(seed: 5, trials: 10_000) { mut t =>
+        let pattern = draw_pattern(mut t).replace("\\", "")
+        let parent = dir(pattern)
+        parent == "." || strip_ends(pattern).starts_with(parent)
+    }
+}
+
+test "one more part never makes the directory shorter" {
+    verify.property(seed: 6, trials: 10_000) { mut t =>
+        let pattern = draw_pattern(mut t)
+        let parent = dir(pattern)
+        let longer = dir("$pattern/x")
+        parent == "." || longer == parent || is_in(longer, parent)
+    }
+}
+
+test "only one leading exclamation mark is ignored" {
+    verify.property(seed: 7, trials: 10_000) { mut t =>
+        let pattern = draw_pattern(mut t)
+        t.assume(!pattern.starts_with("!"))
+        dir("!$pattern") == dir(pattern)
     }
 }
