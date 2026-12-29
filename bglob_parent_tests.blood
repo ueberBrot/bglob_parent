@@ -4,7 +4,7 @@ priv fn matches(pattern: str, path: str) -> bool {
     walk.Glob.parse(pattern).matches(path, .Dir)
 }
 
-/// Whether `path` lies in `parent`. The parent does not lie in itself.
+/// Whether `path` lies in `parent`, compared as text. The parent does not lie in itself.
 priv fn is_in(path: str, parent: str) -> bool {
     match parent {
         "." => !path.starts_with("/"),
@@ -78,10 +78,17 @@ test "a pattern for absolute paths gives an absolute directory" {
     check_dir("///*", "/", "//x")
 }
 
-test "the root covers only the relative matches" {
+test "absolute paths and parent directories can match outside the directory" {
     for pattern in ["*/src/x", "**/x", "{//src,lib}/x", "/{/src,/lib}/x"] {
         assert dir(pattern) == "."
         assert matches(pattern, "/src/x")
+    }
+    for (pattern, want, path) in [
+        ("{src,../lib}/x", ".", "../lib/x"), ("*/x", ".", "../x"), ("..", ".", ".."),
+        ("src/{a,../lib}/x", "src", "src/../lib/x"), ("src/*/x", "src", "src/../x"), ("src/..", "src", "src/.."),
+    ] {
+        assert dir(pattern) == want
+        assert matches(pattern, path)
     }
 }
 
@@ -166,7 +173,7 @@ test "every match lies in the directory" {
         // The matched path often starts after the leading `/` of the pattern.
         if path.starts_with("/") && t.pick(2) == 0 { path = path[1..].clone() }
         let parent = dir(pattern)
-        // The root covers only the relative matches.
+        // The root does not contain absolute paths.
         if !matches(pattern, path) || (parent == "." && path.starts_with("/")) { return true }
         if parent != "." { nested += 1 }
         is_in(path, parent)

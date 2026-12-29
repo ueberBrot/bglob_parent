@@ -17,7 +17,7 @@ This is [`examples/basic_tests.blood`](examples/basic_tests.blood). It walks the
 ```blood
 namespace examples.basic
 
-/// The files that match `pattern`, without a walk through the rest of the tree.
+/// The files that match `pattern`. By default, `walk` skips hidden and ignored files.
 priv fn find(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { std.Malformed } {
     let glob = walk.Glob.parse(pattern)
     let dir = bglob_parent.dir(pattern)
@@ -47,7 +47,10 @@ test "search only the directory that the pattern names" {
 pub fn dir(pattern: str) -> str
 ```
 
-The syntax is that of `walk.Glob.parse` in Blood 0.0.26. Every path that the pattern matches there lies in the returned directory. Paths are relative to the root of the search, and `.` is that root. For a pattern such as `*/x` or `{//src,lib}/*`, which also matches absolute paths, `.` covers only the relative ones.
+The syntax is that of `walk.Glob.parse` in Blood 0.0.26. Paths are relative to the root of the search, and `.` is that root. Every path that the pattern matches lies in the returned directory, except:
+
+- an absolute path, if the result is `.`. `{//src,lib}/*` also matches `/src/x`.
+- a path with a `..` after the directory. `{src,../lib}/*` gives `.` and also matches `../lib/x`. `src/*/x` gives `src` and also matches `src/../x`.
 
 | Pattern | Directory | Reason |
 |---|---|---|
@@ -66,7 +69,6 @@ The syntax is that of `walk.Glob.parse` in Blood 0.0.26. Every path that the pat
 
 - `dir` can't fail, because `walk` accepts every text as a pattern. An unclosed `[` or `{` is an ordinary character in `walk`, but the directory still ends before it. The result is then a parent of the exact directory.
 - The directory may not exist.
-- `*`, `**` and `?` also match `.` and `..` in a path: `src/*/x` matches `src/../x`. A walk never returns such a path. Normalize paths from other sources before you match them.
 - Do not use the result with `walk.Glob.parse_case_insensitive`. There, `SRC/*` also matches paths in `src`.
 - `\` is always an escape character and never a path separator.
 

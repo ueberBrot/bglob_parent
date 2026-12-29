@@ -1,6 +1,6 @@
 namespace examples.basic
 
-/// The files that match `pattern`, without a walk through the rest of the tree.
+/// The files that match `pattern`. By default, `walk` skips hidden and ignored files.
 priv fn find(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { std.Malformed } {
     let glob = walk.Glob.parse(pattern)
     let dir = bglob_parent.dir(pattern)
