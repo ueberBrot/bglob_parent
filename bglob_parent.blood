@@ -32,33 +32,22 @@ pub fn dir(pattern: str) -> str {
     let end = pattern.len()
     if end > start && pattern.byte(end - 1) == '/' { end -= 1 }
     if end > start && pattern.byte(start) == '/' { start += 1 }
-    let cut: Option<u64> = .None
-    let escaped = false
-    // The end of the text so far, without the slashes after it.
-    let text_end = start
+    let slash: Option<u64> = .None
     let i = start
     while i < end {
         let byte = pattern.byte(i)
         // An unclosed `[` or `{` is an ordinary character. To end there too is safe, because a parent
         // of the exact directory also contains every match.
         if byte == '*' || byte == '?' || byte == '[' || byte == '{' { break }
-        if byte == '/' {
-            cut = .Some(text_end)
-        } else if byte == '\\' {
-            escaped = true
-            // A `/` can't be escaped. After a `\` it still ends the part.
-            if i + 1 < end && pattern.byte(i + 1) != '/' {
-                i += 1
-                text_end = i + 1
-            }
-        } else {
-            text_end = i + 1
-        }
-        i += 1
+        if byte == '/' { slash = .Some(i) }
+        // A `/` can't be escaped. After a `\` it still ends the part.
+        let escapes = byte == '\\' && i + 1 < end && pattern.byte(i + 1) != '/'
+        i += if escapes { 2 } else { 1 }
     }
-    let .Some(to) = cut else { return "." }
-    if to == start { return "/" }
-    if escaped { unescape(pattern[start..to]) } else { pattern[start..to].clone() }
+    let .Some(cut) = slash else { return "." }
+    let fixed = unescape(pattern[start..cut])
+    let len = fixed.rskip_bytes(fixed.len(), { b => b == '/' })
+    if len == 0 { "/" } else { fixed[0..len].clone() }
 }
 
 /// Removes each `\` that escapes the character after it.
