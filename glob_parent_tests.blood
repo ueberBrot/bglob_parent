@@ -1,0 +1,189 @@
+namespace glob_parent
+
+priv fn matches(pattern: str, path: str) -> bool {
+    walk.Glob.parse(pattern).matches(path, .Dir)
+}
+
+/// Whether `path` lies in `parent`. The parent does not lie in itself.
+priv fn is_in(path: str, parent: str) -> bool {
+    match parent {
+        "." => !path.starts_with("/"),
+        "/" => path.starts_with("/"),
+        _ => path.starts_with("$parent/"),
+    }
+}
+
+/// Checks the directory of `pattern`, and that the real matcher finds `path` in it.
+priv fn check_dir(pattern: str, want: str, path: str) needs { std.test.Asserts } {
+    std.test.assert_eq("directory of $pattern", dir(pattern), want)
+    std.test.assert_eq("$pattern matches $path", matches(pattern, path), true)
+    std.test.assert_eq("$path is in $want", is_in(path, want), true)
+}
+
+test "the directory ends before the first special character" {
+    check_dir("src/app/**/*.blood", "src/app", "src/app/a/b.blood")
+    check_dir("src/app/**", "src/app", "src/app/a/b")
+    check_dir("src/*/main.blood", "src", "src/app/main.blood")
+    check_dir("src/a?p/main.blood", "src", "src/app/main.blood")
+    check_dir("src/a[a-z]p/main.blood", "src", "src/app/main.blood")
+    check_dir("src/[[:alpha:]]/x", "src", "src/a/x")
+    check_dir("src/{app,lib}/main.blood", "src", "src/lib/main.blood")
+    check_dir("src/app*/x/y", "src", "src/apple/x/y")
+}
+
+test "a slash inside a class or braces does not extend the directory" {
+    check_dir("src/{app/ui,lib}/x", "src", "src/lib/x")
+    check_dir("src/[a/b]c/x", "src", "src/bc/x")
+    check_dir("{src/a,lib/b}/x", ".", "lib/b/x")
+    // Without a `/`, the second choice matches a name at any depth.
+    check_dir("{src/a,b}", ".", "lib/b")
+}
+
+test "a pattern that starts with a special character gives the root" {
+    check_dir("*/src/x", ".", "a/src/x")
+    check_dir("**/src/x", ".", "a/b/src/x")
+    check_dir("?rc/x", ".", "src/x")
+    check_dir("[s]rc/x", ".", "src/x")
+    check_dir("{src,lib}/x", ".", "lib/x")
+}
+
+test "a pattern without a slash gives the root" {
+    check_dir("*.blood", ".", "a/b/x.blood")
+    check_dir("main.blood", ".", "a/b/main.blood")
+    check_dir("src/", ".", "a/b/src")
+    check_dir(".", ".", ".")
+    check_dir("..", ".", "..")
+}
+
+test "a pattern without special characters gives the parent of the path" {
+    check_dir("src/app/main.blood", "src/app", "src/app/main.blood")
+    check_dir("src/app/", "src", "src/app")
+    check_dir("/src", ".", "src")
+}
+
+test "one leading slash ties the pattern to the root" {
+    check_dir("/src/*", "src", "src/x")
+    check_dir("/*", ".", "x")
+    check_dir("/src/{a,b}", "src", "src/b")
+    check_dir("/{a,b}/x", ".", "b/x")
+    assert !matches("/src/*", "/src/x")
+}
+
+test "a pattern for absolute paths gives an absolute directory" {
+    check_dir("//src/app/*", "/src/app", "/src/app/x")
+    check_dir("//src", "/", "/src")
+    check_dir("//*", "/", "/x")
+    check_dir("//{a,b}", "/", "/b")
+    check_dir("\\/src/*", "/src", "/src/x")
+    check_dir("///*", "/", "//x")
+}
+
+test "the directory has no trailing slash" {
+    check_dir("src//*", "src", "src//x")
+    check_dir("src\\//*", "src", "src//x")
+    check_dir("src//app/*", "src//app", "src//app/x")
+}
+
+test "dot parts stay as written" {
+    check_dir("./src/*", "./src", "./src/x")
+    check_dir("./*", ".", "./x")
+    check_dir("../*", "..", "../x")
+    check_dir("../../lib/*", "../../lib", "../../lib/x")
+    check_dir("src/../lib/*", "src/../lib", "src/../lib/x")
+    check_dir(".config/*", ".config", ".config/x")
+}
+
+test "escaped characters lose their backslash" {
+    check_dir("a\\*b/c\\?/*", "a*b/c?", "a*b/c?/x")
+    check_dir("\\[id\\]/\\{x\\}/*", "[id]/{x}", "[id]/{x}/y")
+    check_dir("a\\\\/*", "a\\", "a\\/x")
+    check_dir("a\\\\*/x", ".", "a\\b/x")
+    check_dir("src\\a/*", "srca", "srca/x")
+    check_dir("caf\\é/ü/*", "café/ü", "café/ü/x")
+    check_dir("src/a\\*b", "src", "src/a*b")
+}
+
+test "a backslash does not escape a slash" {
+    check_dir("src\\/app/*", "src/app", "src/app/x")
+    check_dir("src/app\\/*", "src/app", "src/app/x")
+}
+
+test "a leading exclamation mark is ignored" {
+    check_dir("!src/*", "src", "src/x")
+    check_dir("!/src/*", "src", "src/x")
+    check_dir("!*.blood", ".", "a/x.blood")
+    check_dir("!!src/*", "!src", "!src/x")
+    check_dir("\\!src/*", "!src", "!src/x")
+}
+
+test "an unclosed group is literal and still ends the directory" {
+    check_dir("src/[a/x", "src", "src/[a/x")
+    check_dir("src/{a/x", "src", "src/{a/x")
+    check_dir("src/{}/x", "src", "src/{}/x")
+    check_dir("src/a]/x", "src/a]", "src/a]/x")
+    check_dir("src/a}/x", "src/a}", "src/a}/x")
+}
+
+test "a pattern that matches nothing still has a directory" {
+    for (pattern, want) in [
+        ("", "."), ("!", "."), ("/", "."), ("!/", "."), ("//", "."),
+        ("src/a\\", "src"), ("a\\", "."), ("src/[z-a]", "src"),
+    ] {
+        assert dir(pattern) == want
+        for path in ["a", "a\\", "src", "src/a", "src/a\\", "src/z"] {
+            assert !matches(pattern, path)
+        }
+    }
+}
+
+/// A piece of a pattern and texts that it can match.
+priv const PIECES: [(str, str, str); 28] = [
+    ("/", "/", "/"), ("/", "/", "/"), ("/", "/", "/"), ("/", "/", "/"), ("/", "/", "/"),
+    ("a", "a", "a"), ("b", "b", "b"), ("é", "é", "é"), (".", ".", "."), ("..", "..", ".."), ("!", "!", ""),
+    ("*", "a", ""), ("**", "a/b", "b"), ("**/", "a/b/", ""), ("?", "a", "b"),
+    ("[ab]", "a", "b"), ("[!a]", "b", "]"), ("[a/b]", "a", "b"), ("[", "[", "["), ("]", "]", "]"),
+    ("{a,b}", "a", "b"), ("{a/b,/}", "a/b", "/"), ("{", "{", ""), ("}", "}", ""), (",", ",", ""),
+    ("\\", "\\", ""), ("\\*", "*", "*"), ("\\\\", "\\", "\\"),
+]
+
+test "every match lies in the directory" {
+    let nested: u64 = 0
+    verify.property(seed: 1, trials: 100_000) { mut t =>
+        let pattern = ""
+        let path = ""
+        for _ in 0..t.uint_span(1, 9) {
+            let piece = PIECES[t.pick(PIECES.len())]
+            pattern.push(piece.0)
+            path.push(if t.pick(2) == 0 { piece.1 } else { piece.2 })
+        }
+        // The matched path often starts after the leading `/` of the pattern.
+        if path.starts_with("/") && t.pick(2) == 0 { path = path[1..].clone() }
+        let parent = dir(pattern)
+        if !matches(pattern, path) || (parent == "." && path.starts_with("/")) { return true }
+        if parent != "." { nested += 1 }
+        is_in(path, parent)
+    }
+    // The property says nothing if the matcher rejects the paths.
+    assert nested > 3_000
+}
+
+test "the directory is the longest one without special characters" {
+    verify.property(seed: 2, trials: 5_000) { mut t =>
+        let want = ""
+        let pattern = if t.pick(2) == 0 { "/" } else { "" }
+        for part in 0..t.uint_span(1, 4) {
+            if part > 0 { want.push("/"); pattern.push("/") }
+            for _ in 0..t.uint_span(1, 4) {
+                let (raw, escaped) = [
+                    ("a", "a"), ("a", "\\a"), ("é", "é"), (".", "."), ("]", "]"), ("}", "}"), (",", ","), ("!", "\\!"),
+                    ("*", "\\*"), ("?", "\\?"), ("[", "\\["), ("{", "\\{"), ("\\", "\\\\"),
+                ][t.pick(13)]
+                want.push(raw)
+                pattern.push(escaped)
+            }
+        }
+        let tail = ["*", "**/x", "?", "[x]", "{x,y}", "x", "x/"][t.pick(7)]
+        pattern.push("/$tail")
+        dir(pattern) == want && matches(pattern, "$want/x")
+    }
+}

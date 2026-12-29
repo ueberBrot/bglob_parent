@@ -1,0 +1,18 @@
+namespace examples.basic
+
+test "search only the directory that the pattern names" {
+    provide { std.sys.Host } {
+        let pattern = "examples/*_tests.blood"
+        let glob = walk.Glob.parse(pattern)
+        let dir = glob_parent.dir(pattern)
+        let entries = walk.Walk.new(walk.Options.from_strs([dir.clone()]))
+        let found: Vec<str> = []
+        while entries.next() is .Some(entry) {
+            // In the root, `path` starts with `./` and `rel` does not.
+            let path = if dir == "." { entry.rel.to_str()? } else { entry.path.to_str()? }
+            if entry.kind == .File && glob.matches(path, .File) { found.push(path) }
+        }
+        assert dir == "examples"
+        assert found == ["examples/basic_tests.blood"]
+    }
+}
