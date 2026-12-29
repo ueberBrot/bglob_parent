@@ -438,6 +438,18 @@ test "a pattern of any length gives the same directory as the slower version" {
     }
 }
 
+test "an escape at the end of a block does not hide a special character in a later block" {
+    let end = "d".repeat(300)
+    for before in 0..=16 {
+        for between in 40..=80 {
+            for stop in ["*", "\\*", "\\\\", "?"] {
+                let pattern = "${"a".repeat(before)}\\b/${"c".repeat(between)}/$stop/$end/x"
+                assert dir(pattern) == slow_dir(pattern)
+            }
+        }
+    }
+}
+
 /// Long ordinary text with a few odd texts in it.
 priv fn draw_long_pattern(mut t: std.Tape) -> str {
     let pattern = ""
