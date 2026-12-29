@@ -117,6 +117,16 @@ test "escaped characters lose their backslash" {
     check_dir("src/a\\*b", "src", "src/a*b")
 }
 
+test "a long directory is copied whole, with and without escapes" {
+    let long = "packages/frontend/src/features/checkout"
+    check_dir("$long/*", long, "$long/x")
+    check_dir("//$long///*", "/$long", "/$long///x")
+    check_dir("$long/\\*", long, "$long/*")
+    check_dir("$long/\\//*", long, "$long///x")
+    check_dir("$long/\\[id\\]//*", "$long/[id]", "$long/[id]//x")
+    check_dir("\\!$long/é/\\😀/*", "!$long/é/😀", "!$long/é/😀/x")
+}
+
 test "a backslash does not escape a slash" {
     check_dir("src\\/app/*", "src/app", "src/app/x")
     check_dir("src/app\\/*", "src/app", "src/app/x")
