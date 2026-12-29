@@ -8,6 +8,7 @@ priv fn find(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { std.Malforme
     let found: Vec<str> = []
     while entries.next() is .Some(entry) {
         // In the root, `path` starts with `./` and `rel` does not. `walk` compares them as text.
+        // Other spellings of `./`, such as in `{./a,b}/x`, find nothing here.
         let path = if dir == "." && !pattern.starts_with("./") { entry.rel.to_str()? } else { entry.path.to_str()? }
         if entry.kind == .File && glob.matches(path, .File) { found.push(path) }
     }

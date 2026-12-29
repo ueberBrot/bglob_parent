@@ -10,7 +10,7 @@ blood lint
 blood test
 ```
 
-A Stop hook runs the same commands when `.blood` files have uncommitted changes. Blood 0.0.26 has no formatter, so match the code around your change.
+A Stop hook runs the same commands when `.blood` files, `package.lock` or `blood-lint.json` have uncommitted changes. Blood 0.0.26 has no formatter, so match the code around your change.
 
 - Do not commit symlinks. Blood refuses to install a package from a Git repository that contains one. That is why `CLAUDE.md` and `.claude/skills/blood/SKILL.md` are small files that point to the real ones.
 - Write examples as tests in `examples/*_tests.blood`, each with its own namespace. A `main` that prints needs the `Stdio` capability, and then everyone who installs the library must grant it.
