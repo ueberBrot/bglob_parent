@@ -17,20 +17,26 @@ This is [`examples/basic_tests.blood`](examples/basic_tests.blood). It walks the
 ```blood
 namespace examples.basic
 
+/// The files that match `pattern`, without a walk through the rest of the tree.
+priv fn find(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { std.Malformed } {
+    let glob = walk.Glob.parse(pattern)
+    let dir = bglob_parent.dir(pattern)
+    let entries = walk.Walk.new(walk.Options.from_strs([dir.clone()]))
+    let found: Vec<str> = []
+    while entries.next() is .Some(entry) {
+        // In the root, `path` starts with `./` and `rel` does not. `walk` compares them as text.
+        let path = if dir == "." && !pattern.starts_with("./") { entry.rel.to_str()? } else { entry.path.to_str()? }
+        if entry.kind == .File && glob.matches(path, .File) { found.push(path) }
+    }
+    found
+}
+
 test "search only the directory that the pattern names" {
     provide { std.sys.Host } {
-        let pattern = "examples/*_tests.blood"
-        let glob = walk.Glob.parse(pattern)
-        let dir = bglob_parent.dir(pattern)
-        let entries = walk.Walk.new(walk.Options.from_strs([dir.clone()]))
-        let found: Vec<str> = []
-        while entries.next() is .Some(entry) {
-            // In the root, `path` starts with `./` and `rel` does not.
-            let path = if dir == "." { entry.rel.to_str()? } else { entry.path.to_str()? }
-            if entry.kind == .File && glob.matches(path, .File) { found.push(path) }
-        }
-        assert dir == "examples"
-        assert found == ["examples/basic_tests.blood"]
+        assert bglob_parent.dir("examples/*_tests.blood") == "examples"
+        assert find("examples/*_tests.blood")? == ["examples/basic_tests.blood"]
+        assert find("*/basic_tests.blood")? == ["examples/basic_tests.blood"]
+        assert find("./*/basic_tests.blood")? == ["./examples/basic_tests.blood"]
     }
 }
 ```
@@ -41,7 +47,7 @@ test "search only the directory that the pattern names" {
 pub fn dir(pattern: str) -> str
 ```
 
-The syntax is that of `walk.Glob.parse` in Blood 0.0.26. Every path that the pattern matches there lies in the returned directory. Paths are relative to the root of the search, and `.` is that root.
+The syntax is that of `walk.Glob.parse` in Blood 0.0.26. Every path that the pattern matches there lies in the returned directory. Paths are relative to the root of the search, and `.` is that root. For a pattern such as `*/x` or `{//src,lib}/*`, which also matches absolute paths, `.` covers only the relative ones.
 
 | Pattern | Directory | Reason |
 |---|---|---|
@@ -60,6 +66,7 @@ The syntax is that of `walk.Glob.parse` in Blood 0.0.26. Every path that the pat
 
 - `dir` can't fail, because `walk` accepts every text as a pattern. An unclosed `[` or `{` is an ordinary character in `walk`, but the directory still ends before it. The result is then a parent of the exact directory.
 - The directory may not exist.
+- `*`, `**` and `?` also match `.` and `..` in a path: `src/*/x` matches `src/../x`. A walk never returns such a path. Normalize paths from other sources before you match them.
 - Do not use the result with `walk.Glob.parse_case_insensitive`. There, `SRC/*` also matches paths in `src`.
 - `\` is always an escape character and never a path separator.
 

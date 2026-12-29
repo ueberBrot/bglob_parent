@@ -14,7 +14,7 @@ A Stop hook runs the same commands when `.blood` files have uncommitted changes.
 
 - Do not commit symlinks. Blood refuses to install a package from a Git repository that contains one. That is why `CLAUDE.md` and `.claude/skills/blood/SKILL.md` are small files that point to the real ones.
 - Write examples as tests in `examples/*_tests.blood`, each with its own namespace. A `main` that prints needs the `Stdio` capability, and then everyone who installs the library must grant it.
-- The pattern syntax is that of `walk.Glob.parse` in Blood's `walk` package, not of npm. Read `glob.blood` and `glob/` there before you change how a pattern is read. `blood pkg info walk` shows the version.
+- The pattern syntax is that of `walk.Glob.parse` in Blood's `walk` package. Read `glob.blood` and `glob/` there before you change how a pattern is read. `blood pkg info walk` shows the version.
 - Check each expected directory against the real matcher, as `check_dir` in the tests does.
 - Keep `walk` and `verify` in `test_deps`. The library itself has no dependencies and `caps: []`.
 - If you change the behavior, update the doc comment of `dir` and the README.

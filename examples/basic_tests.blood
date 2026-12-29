@@ -1,18 +1,24 @@
 namespace examples.basic
 
+/// The files that match `pattern`, without a walk through the rest of the tree.
+priv fn find(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { std.Malformed } {
+    let glob = walk.Glob.parse(pattern)
+    let dir = bglob_parent.dir(pattern)
+    let entries = walk.Walk.new(walk.Options.from_strs([dir.clone()]))
+    let found: Vec<str> = []
+    while entries.next() is .Some(entry) {
+        // In the root, `path` starts with `./` and `rel` does not. `walk` compares them as text.
+        let path = if dir == "." && !pattern.starts_with("./") { entry.rel.to_str()? } else { entry.path.to_str()? }
+        if entry.kind == .File && glob.matches(path, .File) { found.push(path) }
+    }
+    found
+}
+
 test "search only the directory that the pattern names" {
     provide { std.sys.Host } {
-        let pattern = "examples/*_tests.blood"
-        let glob = walk.Glob.parse(pattern)
-        let dir = bglob_parent.dir(pattern)
-        let entries = walk.Walk.new(walk.Options.from_strs([dir.clone()]))
-        let found: Vec<str> = []
-        while entries.next() is .Some(entry) {
-            // In the root, `path` starts with `./` and `rel` does not.
-            let path = if dir == "." { entry.rel.to_str()? } else { entry.path.to_str()? }
-            if entry.kind == .File && glob.matches(path, .File) { found.push(path) }
-        }
-        assert dir == "examples"
-        assert found == ["examples/basic_tests.blood"]
+        assert bglob_parent.dir("examples/*_tests.blood") == "examples"
+        assert find("examples/*_tests.blood")? == ["examples/basic_tests.blood"]
+        assert find("*/basic_tests.blood")? == ["examples/basic_tests.blood"]
+        assert find("./*/basic_tests.blood")? == ["./examples/basic_tests.blood"]
     }
 }

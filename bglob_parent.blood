@@ -6,7 +6,8 @@ namespace bglob_parent
 ///
 /// `pattern` has the syntax of `walk.Glob.parse` in Blood's `walk` package. `walk` matches paths
 /// relative to the root of the search, and the result is relative to that root too. `.` is the root
-/// itself.
+/// itself. For a pattern such as `*/x` or `{//src,lib}/*`, which also matches absolute paths, `.`
+/// covers only the relative ones.
 ///
 /// The directory ends before the first part that has an unescaped `*`, `?`, `[` or `{`. It never
 /// includes the last part, so `src/main.blood` gives `src`.
@@ -16,7 +17,8 @@ namespace bglob_parent
 /// - One leading `/` ties the pattern to the root of the search, so `/src/*` gives `src`. Only a
 ///   pattern for absolute paths, such as `//src/*`, gives an absolute directory.
 /// - Escaped characters lose their `\`, so `a\*b/*` gives `a*b`.
-/// - `.` and `..` parts stay as written, because `walk` compares them as text.
+/// - `.` and `..` parts stay as written, because `walk` compares them as text. A `*` also matches a
+///   `..` in a path, so normalize a path that does not come from a walk before you match it.
 /// - A leading `!` is ignored.
 ///
 /// This function can't fail, because `walk` accepts every text as a pattern. The directory may not

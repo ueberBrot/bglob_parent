@@ -78,6 +78,13 @@ test "a pattern for absolute paths gives an absolute directory" {
     check_dir("///*", "/", "//x")
 }
 
+test "the root covers only the relative matches" {
+    for pattern in ["*/src/x", "**/x", "{//src,lib}/x", "/{/src,/lib}/x"] {
+        assert dir(pattern) == "."
+        assert matches(pattern, "/src/x")
+    }
+}
+
 test "the directory has no trailing slash" {
     check_dir("src//*", "src", "src//x")
     check_dir("src\\//*", "src", "src//x")
@@ -159,6 +166,7 @@ test "every match lies in the directory" {
         // The matched path often starts after the leading `/` of the pattern.
         if path.starts_with("/") && t.pick(2) == 0 { path = path[1..].clone() }
         let parent = dir(pattern)
+        // The root covers only the relative matches.
         if !matches(pattern, path) || (parent == "." && path.starts_with("/")) { return true }
         if parent != "." { nested += 1 }
         is_in(path, parent)
