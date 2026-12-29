@@ -67,7 +67,7 @@ The syntax is that of `walk.Glob.parse` in Blood 0.0.26. Paths are relative to t
 | `!src/*` | `src` | A leading `!` is ignored. |
 | an empty text | `.` | It matches nothing. |
 
-- `dir` can't fail, because `walk` accepts every text as a pattern. An unclosed `[` or `{` is an ordinary character in `walk`, but the directory still ends before it. The result is then a parent of the exact directory.
+- `dir` can't fail, because `walk` accepts every text as a pattern. An unclosed `[` or `{` and an empty `{}` are ordinary text in `walk`, but the directory still ends before them. The result can then be a parent of the exact directory.
 - The directory may not exist.
 - Do not use the result with `walk.Glob.parse_case_insensitive`. There, `SRC/*` also matches paths in `src`.
 - `\` is always an escape character and never a path separator.
