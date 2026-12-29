@@ -45,13 +45,10 @@ pub fn dir(pattern: str) -> str {
         return escaped_dir(pattern, start)
     }
     let to = find_dir_end(bytes, start, stop) ?? return "."
-    if to == start { "/" } else { copy(pattern, start, to) }
-}
-
-/// Copies a part of `pattern`. With this line in `dir`, the compiler builds a second `str` from the
-/// parts of `pattern` first, and that takes longer than the copy.
-priv fn copy(pattern: str, start: u64, to: u64) -> str {
-    pattern[start..to].clone()
+    if to == start { return "/" }
+    // Without the type `view str`, the slice is a copy already, and this copies twice.
+    let fixed: view str = pattern[start..to]
+    fixed.to_owned()
 }
 
 /// The end of the directory in `text[start..stop]`, which has no special character. That is the last
@@ -92,7 +89,7 @@ priv fn find_stop(bytes: [u8]) -> u64 {
     if stop < 8 { return stop }
     if end > 16 { return find_stop_long(bytes) }
     // These eight bytes overlap the first ones, so that they never go past the end.
-    std.num.min(end - 8 + find_stop8(bytes, end - 8), end)
+    end - 8 + find_stop8(bytes, end - 8)
 }
 
 priv fn is_stop(byte: u8) -> bool {
@@ -118,7 +115,8 @@ priv fn find_stop8(bytes: [u8], at: u64) -> u64 {
     (zeros & (EACH * 0x80)).trailing_zeros() >> 3
 }
 
-/// `find_stop` for more than 16 bytes, if the first eight have no stop.
+/// `find_stop` for more than 16 bytes, if the first eight have no stop. `std.bytes.find_stop_nibble` does
+/// the same, but it is slower here.
 @inline(never)
 priv fn find_stop_long(bytes: [u8]) -> u64 {
     let end = bytes.len()
