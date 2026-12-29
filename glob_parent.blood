@@ -43,8 +43,7 @@ pub fn dir(pattern: str) -> str {
     }
     let .Some(cut) = slash else { return "." }
     let fixed = unescape(pattern[start..cut])
-    let len = fixed.len()
-    while len > 0 && fixed.byte(len - 1) == '/' { len -= 1 }
+    let len = fixed.rskip_bytes(fixed.len(), { b => b == '/' })
     if len == 0 { "/" } else { fixed[0..len].clone() }
 }
 
