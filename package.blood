@@ -1,5 +1,5 @@
 Package {
-    name: "glob_parent"
+    name: "bglob_parent"
     version: "0.1.0"
     toolchain: "0.0.26"
     caps: []

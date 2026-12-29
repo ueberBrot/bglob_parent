@@ -1,4 +1,4 @@
-namespace glob_parent
+namespace bglob_parent
 
 priv fn matches(pattern: str, path: str) -> bool {
     walk.Glob.parse(pattern).matches(path, .Dir)

@@ -4,7 +4,7 @@ test "search only the directory that the pattern names" {
     provide { std.sys.Host } {
         let pattern = "examples/*_tests.blood"
         let glob = walk.Glob.parse(pattern)
-        let dir = glob_parent.dir(pattern)
+        let dir = bglob_parent.dir(pattern)
         let entries = walk.Walk.new(walk.Options.from_strs([dir.clone()]))
         let found: Vec<str> = []
         while entries.next() is .Some(entry) {

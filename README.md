@@ -1,18 +1,18 @@
-# glob_parent
+# bglob_parent
 
 A Blood library that returns the fixed directory at the start of a glob pattern. A tool can begin its search there and skip the rest of the tree: for `src/app/**/*.blood`, that is `src/app`.
 
 ## Install
 
 ```sh
-blood pkg add github:ueberBrot/blood-glob-parent@v0.1.0 --name glob_parent
+blood pkg add github:ueberBrot/bglob_parent@v0.1.0
 ```
 
 The library needs no capabilities and has no dependencies. It is tested with Blood 0.0.26 on macOS and Linux. Windows is untested.
 
 ## Example
 
-This is [`examples/basic_tests.blood`](examples/basic_tests.blood). It walks the directory from `glob_parent` and matches each file against the whole pattern. The walk and the matcher come from Blood's own `walk` package.
+This is [`examples/basic_tests.blood`](examples/basic_tests.blood). It walks the directory from `bglob_parent` and matches each file against the whole pattern. The walk and the matcher come from Blood's own `walk` package.
 
 ```blood
 namespace examples.basic
@@ -21,7 +21,7 @@ test "search only the directory that the pattern names" {
     provide { std.sys.Host } {
         let pattern = "examples/*_tests.blood"
         let glob = walk.Glob.parse(pattern)
-        let dir = glob_parent.dir(pattern)
+        let dir = bglob_parent.dir(pattern)
         let entries = walk.Walk.new(walk.Options.from_strs([dir.clone()]))
         let found: Vec<str> = []
         while entries.next() is .Some(entry) {

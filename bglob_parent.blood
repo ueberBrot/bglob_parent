@@ -1,5 +1,5 @@
 /// Finds the directory where a search for a glob pattern can begin.
-namespace glob_parent
+namespace bglob_parent
 
 /// Returns the fixed directory at the start of `pattern`, such as `src/app` for
 /// `src/app/**/*.blood`. Every path that the pattern matches lies in this directory.
