@@ -5,7 +5,7 @@ A Blood library that returns the fixed directory at the start of a glob pattern.
 ## Install
 
 ```sh
-blood pkg add github:ueberBrot/bglob_parent@v0.1.0
+blood pkg add github:ueberBrot/bglob_parent@v0.0.1
 ```
 
 The library needs no capabilities and has no dependencies. It is tested with Blood 0.0.26 on macOS and Linux. Windows is untested.
