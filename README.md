@@ -41,10 +41,10 @@ priv fn find(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { std.Malforme
 
 test "search only the directory that the pattern names" {
     provide { std.sys.Host } {
-        assert bglob_parent.dir("examples/*_tests.blood") == "examples"
-        assert find("examples/*_tests.blood")? == ["examples/basic_tests.blood"]
-        assert find("*/basic_tests.blood")? == ["examples/basic_tests.blood"]
-        assert find("./*/basic_tests.blood")? == ["./examples/basic_tests.blood"]
+        assert bglob_parent.dir("src/examples/*_tests.blood") == "src/examples"
+        assert find("src/examples/*_tests.blood")? == ["src/examples/basic_tests.blood"]
+        assert find("*/examples/basic_tests.blood")? == ["src/examples/basic_tests.blood"]
+        assert find("./*/examples/basic_tests.blood")? == ["./src/examples/basic_tests.blood"]
     }
 }
 ```

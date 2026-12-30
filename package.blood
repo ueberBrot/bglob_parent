@@ -2,6 +2,7 @@ Package {
     name: "bglob_parent"
     version: "0.0.1"
     toolchain: "0.0.28"
+    src: "src"
     caps: []
     test_caps: [.Env, .Fs]
     test_deps: [Dep { name: "verify", source: .Blood }, Dep { name: "walk", source: .Blood, caps: [.Env, .Fs], allow_ffi: true }]
