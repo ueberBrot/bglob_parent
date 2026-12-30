@@ -13,7 +13,7 @@ A Blood library that returns the fixed directory at the start of a glob pattern,
 blood pkg add github:ueberBrot/bglob_parent@v0.0.1
 ```
 
-You need Blood 0.0.26. The library has no dependencies and needs no capabilities. It is tested on macOS and Linux, but not on Windows.
+You need Blood 0.0.27. The library has no dependencies and needs no capabilities. It is tested on macOS and Linux, but not on Windows.
 
 The example also needs Blood's `walk` package.
 
