@@ -55,7 +55,7 @@ test "search only the directory that the pattern names" {
 pub fn dir(pattern: str) -> str
 ```
 
-The pattern has the syntax of `walk.Glob.parse` in Blood 0.0.26. The result is relative to the root of the search, and `.` is that root.
+The pattern has the syntax of `walk.Glob.parse`. The result is relative to the root of the search, and `.` is that root. Only a pattern for absolute paths, such as `//src/*`, gives an absolute directory.
 
 | Pattern | Directory | Reason |
 |---|---|---|
