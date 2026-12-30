@@ -412,89 +412,40 @@ test "only one leading exclamation mark is ignored" {
     }
 }
 
-/// What a pattern can have in one place. Most of it changes the directory.
-priv const INSERTS: [str; 17] = [
-    "*", "?", "[", "{", "\\", "\\*", "\\/", "\\\\", "\\é", "/", "//", "/*", "/\\[", "\\//", "é", "€", "😀",
-]
-
-test "a pattern of any length gives the same directory as the slower version" {
-    // `dir` reads 8, 16 or 64 bytes at once and has a fixed buffer for 128 bytes. These lengths put each
-    // insert before, at and after the borders of these blocks.
-    for len in [
-        1u64, 2, 6, 7, 8, 9, 14, 15, 16, 17, 22, 23, 24, 25, 31, 32, 33, 34, 39, 40, 41, 56, 57, 63, 64, 65, 71, 72, 73,
-        74, 87, 88, 89, 90, 126, 127, 128, 129, 130, 137, 138, 145,
-    ] {
-        for unit in ["abcdefgh", "abcd/efghij/klm"] {
-            for start in ["", "!/", "\\["] {
-                let text = "$start${unit.repeat(20)}"[..len].clone()
-                for at in 0..=len {
-                    for insert in INSERTS {
-                        let pattern = "${text[..at]}$insert${text[at..]}"
-                        assert dir(pattern) == slow_dir(pattern)
-                    }
-                }
-            }
-        }
-    }
-}
-
-test "an escape at the end of a block does not hide a special character in a later block" {
-    let end = "d".repeat(300)
-    for before in 0..=16 {
-        for between in 40..=80 {
-            for stop in ["*", "\\*", "\\\\", "?"] {
-                let pattern = "${"a".repeat(before)}\\b/${"c".repeat(between)}/$stop/$end/x"
+test "every short pattern gives the same directory as the slower version" {
+    let shorter: Vec<str> = [""]
+    for _ in 0..6 {
+        let patterns: Vec<str> = []
+        for start in shorter {
+            for piece in ["/", "\\", "!", "*", "{", "a", "é"] {
+                let pattern = "$start$piece"
                 assert dir(pattern) == slow_dir(pattern)
+                patterns.push(pattern)
             }
         }
+        shorter = patterns
     }
 }
 
-test "only the special characters end the directory" {
-    // The places are in the first 8 bytes, in a block of 16 and in a block of 64.
+test "only four characters end the directory without an escape" {
     for code in 0u8..128 {
         let c = std.text.from_utf8_lossy([code])
-        for before in [0u64, 5, 20, 90] {
-            for text in [c.clone(), "\\$c", "\\[$c"] {
-                let pattern = "${"a".repeat(before)}$text/${"b".repeat(100)}/*"
-                assert dir(pattern) == slow_dir(pattern)
-            }
-        }
+        let special = "*?[{".contains(c)
+        let want = if special { "a" } else if c == "\\" { "a/bc" } else { "a/b${c}c" }
+        assert dir("a/b${c}c/*") == want
+        assert dir("a/b\\${c}c/*") == "a/b${c}c"
     }
 }
 
-test "a short directory of a long pattern with an escape" {
-    for len in [100u64, 200, 4000] {
-        for name in [1u64, 20, 30, 60, 1000] {
-            let parent = "[${"é".repeat(name)}"
-            assert dir("\\$parent/{${"c".repeat(len)}}") == parent
-        }
-    }
-}
-
-/// Long ordinary text with a few odd texts in it.
-priv fn draw_long_pattern(mut t: std.Tape) -> str {
-    let pattern = ""
-    for _ in 0..t.pick(8) {
-        let unit = ["abcdefgh", "abcd/efg", "////////", "é€😀"][t.pick(4)]
-        pattern.push(unit.repeat(t.pick(12)))
-        for _ in 0..t.pick(4) { pattern.push(if t.pick(3) > 0 { INSERTS[4 + t.pick(13)] } else { TOKENS[t.pick(TOKENS.len())] }) }
-    }
-    pattern
-}
-
-test "a slower version gives the same directory for long patterns" {
-    let reach = verify.ReachTracker.new()
-    verify.compare<str, str>(.{ seed: 8, trials: 30_000 }, { mut t =>
-        let pattern = draw_long_pattern(mut t)
-        let want = slow_dir(pattern)
-        let escaped = pattern.contains("\\")
-        reach.sometimes("long directory", !escaped && want.len() > 80)
-        reach.sometimes("long directory with an escape", escaped && want.len() > 80)
-        reach.sometimes("longer than the fixed buffer", escaped && want.len() > 128)
-        reach.sometimes("only the root is left of a long pattern", pattern.len() > 128 && want == "/")
-        reach.sometimes("many slashes after the directory", pattern.contains("$want////////") && want.len() > 1)
-        pattern
-    }, { pattern => dir(pattern) }, { pattern => slow_dir(pattern) })
-    reach.assert_all()
+test "a very long pattern" {
+    // With a slow growth, 1 MB would take minutes.
+    let size: u64 = 1 << 20
+    let name = "a".repeat(size)
+    assert dir("$name/*") == name
+    assert dir("${"\\é".repeat(size)}/*") == "é".repeat(size)
+    assert dir("${"a/".repeat(size)}*") == "a/".repeat(size)[..2 * size - 1]
+    assert dir("${"/".repeat(size)}*") == "/"
+    assert dir("a${"/".repeat(size)}*") == "a"
+    assert dir("a/$name") == "a"
+    assert dir("a/{$name}/*") == "a"
 }

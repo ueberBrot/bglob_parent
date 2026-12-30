@@ -29,206 +29,32 @@ namespace bglob_parent
 /// `src`.
 pub fn dir(pattern: str) -> str {
     let bytes: [u8] = pattern
+    let start: u64 = if pattern.starts_with("!") { 1 } else { 0 }
     let end = bytes.len()
-    if end == 0 { return "." }
-    let start: u64 = 0
-    // `!`, `*` and `/` come before all letters, so most patterns need only this comparison.
-    if bytes[0] <= '/' {
-        if bytes[0] == '*' { return "." }
-        if bytes[0] == '!' { start = 1 }
-        if start < end && bytes[start] == '/' { start += 1 }
-    }
-    let stop = find_stop(bytes)
-    if stop == end {
-        if bytes[end - 1] == '/' { stop -= 1 }
-    } else if bytes[stop] == '\\' {
-        return escaped_dir(pattern, start)
-    }
-    let to = find_dir_end(bytes, start, stop) ?? return "."
-    if to == start { return "/" }
-    // Without the type `view str`, the slice is a copy already, and this copies twice.
-    let fixed: view str = pattern[start..to]
-    fixed.to_owned()
-}
-
-/// The end of the directory in `text[start..stop]`, which has no special character. That is the last
-/// `/`, without the slashes before it. `.None` if there is no `/`.
-@inline(always)
-priv fn find_dir_end(text: [u8], start: u64, stop: u64) -> Option<u64> {
-    if stop <= start { return .None }
-    let to = stop - 1
-    // Most special characters come right after a `/`.
-    if text[to] != '/' { to = start + (std.bytes.rfind_byte(text[start..to], '/') ?? return .None) }
-    .Some(if to > start && text[to - 1] == '/' { trim_slashes(text, start, to) } else { to })
-}
-
-@cold
-priv fn trim_slashes(text: [u8], start: u64, to: u64) -> u64 {
-    let end = to
-    // For very long runs of slashes.
-    while end - start >= 64 && (std.simd.u8x64.load(text, end - 64) == std.simd.u8x64.splat('/')).all() { end -= 64 }
-    while end > start && text[end - 1] == '/' { end -= 1 }
-    end
-}
-
-/// The place of the first `*`, `?`, `[`, `{` or `\`, or the length of `bytes`.
-///
-/// An unclosed `[` or `{` is an ordinary character. To stop there too is safe, because a parent of the
-/// exact directory also contains every match.
-priv fn find_stop(bytes: [u8]) -> u64 {
-    let end = bytes.len()
-    if end < 8 {
-        for i in 0..end {
-            if is_stop(bytes[i]) { return i }
-        }
-        return end
-    }
-    // In most patterns, the first stop is one of these eight bytes. They fit into one number, which is
-    // faster than a loop and needs less preparation than SIMD.
-    let stop = find_stop8(bytes, 0)
-    if stop < 8 { return stop }
-    if end > 16 { return find_stop_long(bytes) }
-    // These eight bytes overlap the first ones, so that they never go past the end.
-    end - 8 + find_stop8(bytes, end - 8)
-}
-
-priv fn is_stop(byte: u8) -> bool {
-    byte == '*' || byte == '?' || byte == '[' || byte == '{' || byte == '\\'
-}
-
-/// Repeats a byte eight times if you multiply it.
-priv const EACH: u64 = 0x0101_0101_0101_0101
-
-/// The place of the first stop in the eight bytes at `at`, or 8.
-@inline(always)
-@overflow(wrap)
-priv fn find_stop8(bytes: [u8], at: u64) -> u64 {
-    let word = std.bytes.load_u64_le(bytes, at)
-    // Each of these has a zero byte where the character is. `[` and `{` differ only in the bit 0x20.
-    let star = word ^ (EACH * '*')
-    let question = word ^ (EACH * '?')
-    let open = (word | (EACH * 0x20)) ^ (EACH * '{')
-    let escape = word ^ (EACH * '\\')
-    // `(x - EACH) & ~x` has the high bit of the first zero byte. Only bits after that can be wrong.
-    let zeros = ((star - EACH) & ~star) | ((question - EACH) & ~question)
-        | ((open - EACH) & ~open) | ((escape - EACH) & ~escape)
-    (zeros & (EACH * 0x80)).trailing_zeros() >> 3
-}
-
-/// `find_stop` for more than 16 bytes, if the first eight have no stop. `std.bytes.find_stop_nibble` does
-/// the same, but it is slower here.
-@inline(never)
-priv fn find_stop_long(bytes: [u8]) -> u64 {
-    let end = bytes.len()
-    let at: u64 = 8
-    // For very long text, 64 bytes with one check are faster than four checks.
-    while end - at > 64 {
-        let a = is_stop16(std.simd.u8x16.load(bytes, at))
-        let b = is_stop16(std.simd.u8x16.load(bytes, at + 16))
-        let c = is_stop16(std.simd.u8x16.load(bytes, at + 32))
-        let d = is_stop16(std.simd.u8x16.load(bytes, at + 48))
-        if (a | b | c | d).any() { break }
-        at += 64
-    }
-    while at < end {
-        // The last block overlaps the one before it, so that it never goes past the end.
-        let from = std.num.min(at, end - 16)
-        let stops = is_stop16(std.simd.u8x16.load(bytes, from)).bitmask()
-        if stops != 0 { return from + stops.trailing_zeros().to_u64() }
-        at += 16
-    }
-    end
-}
-
-// A stop has a bit that is set for both its lower and its upper half: 1 for `*`, 2 for `?`, 4 for `[`
-// and `\`, 8 for `{`.
-priv const LOWER: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 12, 4, 0, 0, 2]
-priv const UPPER: [u8; 16] = [0, 0, 1, 2, 0, 4, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0]
-
-@inline(always)
-priv fn is_stop16(block: simd<u8, 16>) -> simd<bool, 16> {
-    let lower = std.simd.u8x16.swizzle(std.simd.u8x16.from_array(LOWER), block & std.simd.u8x16.splat(15))
-    let upper = std.simd.u8x16.swizzle(std.simd.u8x16.from_array(UPPER), block >> std.simd.u8x16.splat(4))
-    (lower & upper) != std.simd.u8x16.splat(0)
-}
-
-/// `dir` for a pattern with a `\` before the first special character.
-@inline(never)
-priv fn escaped_dir(pattern: str, start: u64) -> str {
-    let bytes: [u8] = pattern
-    let end = if bytes[bytes.len() - 1] == '/' { bytes.len() - 1 } else { bytes.len() }
-    let text = bytes[start..end]
-    // Without a `\`, the text is still UTF-8, so nothing is lost below.
-    if text.len() <= 128 {
-        // Up to this size, the only allocation is the result.
-        let out: [u8; 144] = [0; 144]
-        let to = unescape_dir(text, mut out) ?? return "."
-        return if to == 0 { "/" } else { std.text.from_utf8_lossy(out[..to]) }
-    }
-    let out = std.bytes.Bytes.zeroed(text.len() + 16)
-    let to = unescape_dir(text, mut out.slice_mut(0, text.len() + 16)) ?? return "."
-    if to == 0 { return "/" }
-    // A short result must not keep the memory of a long pattern.
-    if to < text.len() / 4 { return std.text.from_utf8_lossy(out.view_of()[..to]) }
-    out.truncate(to)
-    out.into_str_lossy()
-}
-
-/// Writes `text` up to the first special character into `out`, without each `\` that escapes the
-/// character after it. Returns the end of the directory in `out`. `out` needs 16 bytes more than `text`,
-/// because it gets whole blocks.
-priv fn unescape_dir(text: [u8], mut out: [u8]) -> Option<u64> {
+    if end > start && bytes[end - 1] == '/' { end -= 1 }
+    if end > start && bytes[start] == '/' { start += 1 }
+    // The pattern before the first special character, without the `\` of each escape.
+    let text = std.bytes.Bytes.new()
+    // The length of the directory in `text`, with the `/` after it.
     let len: u64 = 0
-    let i: u64 = 0
-    // 1 if the first character of the block is escaped.
-    let escaped: u32 = 0
-    loop {
-        // For very long text with few escapes.
-        if text.len() - i > 256 && escaped == 0 {
-            let a = std.simd.u8x16.load(text, i)
-            let b = std.simd.u8x16.load(text, i + 16)
-            let c = std.simd.u8x16.load(text, i + 32)
-            let d = std.simd.u8x16.load(text, i + 48)
-            if !(is_stop16(a) | is_stop16(b) | is_stop16(c) | is_stop16(d)).any() {
-                std.simd.u8x16.store(a, mut out, len)
-                std.simd.u8x16.store(b, mut out, len + 16)
-                std.simd.u8x16.store(c, mut out, len + 32)
-                std.simd.u8x16.store(d, mut out, len + 48)
-                i += 64
-                len += 64
-                continue
-            }
+    let i = start
+    while i < end {
+        let byte = bytes[i]
+        // An unclosed `[` or `{` is an ordinary character. To end there too is safe, because a parent
+        // of the exact directory also contains every match.
+        if byte == '*' || byte == '?' || byte == '[' || byte == '{' { break }
+        if byte == '\\' {
+            i += 1
+            if i == end { break }
+            byte = bytes[i]
         }
-        // The `*` after the text stops the loop.
-        let block = std.simd.u8x16.load_tail(text, i, '*')
-        let stops = is_stop16(block).bitmask() & ~escaped
-        escaped = 0
-        let removed: u64 = 0
-        while stops != 0 {
-            let at = stops.trailing_zeros().to_u64()
-            // A `\` at the end is in the last part, so it does not matter.
-            if i + at + 1 >= text.len() || text[i + at] != '\\' {
-                std.simd.u8x16.store(block, mut out, len)
-                return find_dir_end(out, 0, len + at - removed)
-            }
-            block = remove(block, (at - removed).to_u8())
-            removed += 1
-            // The next character is not a stop. `\/` becomes `/`, which still ends the part.
-            stops = stops & ~(3 << at.to_u32())
-            if at == 15 { escaped = 1 }
-        }
-        std.simd.u8x16.store(block, mut out, len)
-        len += 16 - removed
-        i += 16
+        text.push_byte(byte)
+        // A `/` can't be escaped, so it ends the part after a `\` too.
+        if byte == '/' { len = text.len() }
+        i += 1
     }
-}
-
-priv const PLACES: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-
-/// `block` without the byte at `at`. The bytes after it move one place forward.
-@inline(always)
-priv fn remove(block: simd<u8, 16>, at: u8) -> simd<u8, 16> {
-    let places = std.simd.u8x16.from_array(PLACES)
-    let next = std.simd.u8x16.wrapping_add(places, std.simd.u8x16.splat(1))
-    std.simd.u8x16.swizzle(block, std.simd.u8x16.select(places < std.simd.u8x16.splat(at), places, next))
+    if len == 0 { return "." }
+    while len > 1 && text.byte(len - 1) == '/' { len -= 1 }
+    // Nothing is lost: without some of its `\`, the text is still valid UTF-8.
+    std.text.from_utf8_lossy(text.view_of()[..len])
 }
