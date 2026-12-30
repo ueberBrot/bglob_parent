@@ -167,8 +167,11 @@ priv fn escaped_dir(pattern: str, start: u64) -> str {
     }
     let out = std.bytes.Bytes.zeroed(text.len() + 16)
     let to = unescape_dir(text, mut out.slice_mut(0, text.len() + 16)) ?? return "."
+    if to == 0 { return "/" }
+    // A short result must not keep the memory of a long pattern.
+    if to < text.len() / 4 { return std.text.from_utf8_lossy(out.view_of()[..to]) }
     out.truncate(to)
-    if to == 0 { "/" } else { out.into_str_lossy() }
+    out.into_str_lossy()
 }
 
 /// Writes `text` up to the first special character into `out`, without each `\` that escapes the

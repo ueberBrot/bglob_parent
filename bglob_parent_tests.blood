@@ -450,6 +450,28 @@ test "an escape at the end of a block does not hide a special character in a lat
     }
 }
 
+test "only the special characters end the directory" {
+    // The places are in the first 8 bytes, in a block of 16 and in a block of 64.
+    for code in 0u8..128 {
+        let c = std.text.from_utf8_lossy([code])
+        for before in [0u64, 5, 20, 90] {
+            for text in [c.clone(), "\\$c", "\\[$c"] {
+                let pattern = "${"a".repeat(before)}$text/${"b".repeat(100)}/*"
+                assert dir(pattern) == slow_dir(pattern)
+            }
+        }
+    }
+}
+
+test "a short directory of a long pattern with an escape" {
+    for len in [100u64, 200, 4000] {
+        for name in [1u64, 20, 30, 60, 1000] {
+            let parent = "[${"é".repeat(name)}"
+            assert dir("\\$parent/{${"c".repeat(len)}}") == parent
+        }
+    }
+}
+
 /// Long ordinary text with a few odd texts in it.
 priv fn draw_long_pattern(mut t: std.Tape) -> str {
     let pattern = ""
