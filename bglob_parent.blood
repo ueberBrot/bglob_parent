@@ -54,7 +54,7 @@ pub fn dir(pattern: str) -> str {
         i += 1
     }
     if len == 0 { return "." }
-    while len > 1 && text.byte(len - 1) == '/' { len -= 1 }
     // Nothing is lost: without some of its `\`, the text is still valid UTF-8.
-    std.text.from_utf8_lossy(text.view_of()[..len])
+    let dir = std.text.from_utf8_lossy(text.view_of()[..len])
+    std.path.trim_dir_in(.Posix, dir)
 }

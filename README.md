@@ -17,9 +17,9 @@ This is [`examples/basic_tests.blood`](examples/basic_tests.blood). It walks the
 ```blood
 namespace examples.basic
 
-/// The files that match `pattern`. By default, `walk` skips hidden and ignored files. A directory that is
-/// missing or can't be read gives no files; `entries.all_errors()` then has the reason. `next` also
-/// skips names that are not UTF-8, without an error.
+/// The files that match `pattern`, without symlinks. By default, `walk` skips hidden and ignored files. A
+/// directory that is missing or can't be read gives no files; its path is then in `entries.all_errors()`.
+/// `next` also skips names that are not UTF-8, without an error.
 priv fn find(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { std.Malformed } {
     let glob = walk.Glob.parse(pattern)
     let dir = bglob_parent.dir(pattern)
