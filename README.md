@@ -22,9 +22,9 @@ The example also needs Blood's `walk` package.
 ```blood
 namespace examples.basic
 
-/// The files that match `pattern`, without symlinks. By default, `walk` skips hidden and ignored files. A
-/// directory that is missing or can't be read gives no files; its path is then in `entries.all_errors()`.
-/// `next` also skips names that are not UTF-8, without an error.
+/// The files that match `pattern`. Below the directory where the search starts, it leaves out symlinks and,
+/// by default, hidden and ignored files. A directory that is missing or can't be read gives no files; its
+/// path is then in `entries.all_errors()`. `next` also skips names that are not UTF-8, without an error.
 priv fn find(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { std.Malformed } {
     let glob = walk.Glob.parse(pattern)
     let dir = bglob_parent.dir(pattern)
@@ -55,7 +55,7 @@ test "search only the directory that the pattern names" {
 pub fn dir(pattern: str) -> str
 ```
 
-The pattern has the syntax of `walk.Glob.parse` in Blood 0.0.26. The result is relative to the root of the search, and `.` is that root.
+The pattern has the syntax of `walk.Glob.parse`. The result is relative to the root of the search, and `.` is that root. Only a pattern for absolute paths, such as `//src/*`, gives an absolute directory.
 
 | Pattern | Directory | Reason |
 |---|---|---|

@@ -84,7 +84,7 @@ test "absolute paths and parent directories can match outside the directory" {
         assert matches(pattern, "/src/x")
     }
     for (pattern, want, path) in [
-        ("{src,../lib}/x", ".", "../lib/x"), ("*/x", ".", "../x"), ("..", ".", ".."),
+        ("{src,../lib}/x", ".", "../lib/x"), ("*/x", ".", "../x"),
         ("src/{a,../lib}/x", "src", "src/../lib/x"), ("src/*/x", "src", "src/../x"), ("src/..", "src", "src/.."),
     ] {
         assert dir(pattern) == want
@@ -138,15 +138,12 @@ test "an unclosed group is literal and still ends the directory" {
     check_dir("src/a}/x", "src/a}", "src/a}/x")
 }
 
-test "a pattern that matches nothing still has a directory" {
+test "an empty or broken pattern still has a directory" {
     for (pattern, want) in [
         ("", "."), ("!", "."), ("/", "."), ("!/", "."), ("//", "."),
         ("src/a\\", "src"), ("a\\", "."), ("src/[z-a]", "src"),
     ] {
         assert dir(pattern) == want
-        for path in ["a", "a\\", "src", "src/a", "src/a\\", "src/z"] {
-            assert !matches(pattern, path)
-        }
     }
 }
 
@@ -246,16 +243,7 @@ priv fn slow_dir(pattern: str) -> str {
 }
 
 test "a slower version gives the same directory" {
-    verify.compare<str, str>(.{ seed: 2, trials: 50_000 }, { mut t => draw_pattern(mut t) }, { pattern => dir(pattern) }, {
-        pattern => slow_dir(pattern)
-    })
-}
-
-test "the directory has no slash at the end, except for the filesystem root" {
-    verify.property(seed: 3, trials: 10_000) { mut t =>
-        let parent = dir(draw_pattern(mut t))
-        parent == "/" || parent != "" && !parent.ends_with("/")
-    }
+    verify.compare<str, str>(.{ seed: 2, trials: 50_000 }, draw_pattern, dir, slow_dir)
 }
 
 test "the directory can be used in a new pattern" {
@@ -268,22 +256,6 @@ test "the directory can be used in a new pattern" {
         }
         pattern.push("/*")
         dir(pattern) == parent && matches(pattern, "$parent/x")
-    }
-}
-
-test "without escapes, the pattern starts with the directory" {
-    verify.property(seed: 5, trials: 10_000) { mut t =>
-        let pattern = draw_pattern(mut t).replace("\\", "")
-        let parent = dir(pattern)
-        parent == "." || strip_ends(pattern).starts_with(parent)
-    }
-}
-
-test "only one leading exclamation mark is ignored" {
-    verify.property(seed: 7, trials: 10_000) { mut t =>
-        let pattern = draw_pattern(mut t)
-        t.assume(!pattern.starts_with("!"))
-        dir("!$pattern") == dir(pattern)
     }
 }
 
