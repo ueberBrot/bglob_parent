@@ -31,7 +31,7 @@ pub fn dir(pattern: str) -> str {
     let bytes: [u8] = pattern
     let start: u64 = if pattern.starts_with("!") { 1 } else { 0 }
     let end = bytes.len()
-    if end > start && bytes[end - 1] == '/' { end -= 1 }
+    if pattern.ends_with("/") { end -= 1 }
     if end > start && bytes[start] == '/' { start += 1 }
     // The pattern before the first special character, without the `\` of each escape.
     let text = std.bytes.Bytes.new()
@@ -54,7 +54,7 @@ pub fn dir(pattern: str) -> str {
         i += 1
     }
     if len == 0 { return "." }
+    text.truncate(len)
     // Nothing is lost: without some of its `\`, the text is still valid UTF-8.
-    let dir = std.text.from_utf8_lossy(text.view_of()[..len])
-    std.path.trim_dir_in(.Posix, dir)
+    std.path.trim_dir_in(.Posix, text.into_str_lossy())
 }
