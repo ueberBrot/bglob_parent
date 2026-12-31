@@ -1,5 +1,7 @@
 # bglob_parent
 
+[![BloodPkg](https://bloodpkg.org/badge/ueberbrot/bglob_parent.svg)](https://bloodpkg.org/pkg/ueberbrot/bglob_parent/)
+
 A Blood library that returns the fixed directory at the start of a glob pattern, such as `src/app` for `src/app/**/*.blood`. Start your search there and skip the rest of the tree.
 
 > [!WARNING]
